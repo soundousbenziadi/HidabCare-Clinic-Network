@@ -1,80 +1,35 @@
-
 openapi: 3.0.3
-
 info:
   title: HidabCare API
-  description: REST API for patient identity and appointment management.
   version: 1.0.0
-
+  description:
+    Patient identity (M1), appointments (M2) and lab results (M3). Modules use each other only
+    through these endpoints. All data is fictional.
 servers:
   - url: http://localhost:3000
     description: Local development server
-
 tags:
   - name: Authentication
   - name: M1 - Patient Identity
   - name: M2 - Appointments
-
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-
-  schemas:
-    LoginRequest:
-      type: object
-      required:
-        - email
-        - password
-      properties:
-        email:
-          type: string
-          format: email
-          example: staff@hidabcare.test
-        password:
-          type: string
-          example: Demo1234!
-
-    Patient:
-      type: object
-      properties:
-        firstName:
-          type: string
-          example: Amina
-        lastName:
-          type: string
-          example: BENALI
-        birthDate:
-          type: string
-          format: date
-          example: "1985-03-12"
-        phone:
-          type: string
-          example: "0550000000"
-
-    Error:
-      type: object
-      properties:
-        error:
-          type: string
-          example: Forbidden
-
+  - name: M3 - Lab Results
+security:
+  - bearerAuth: []
 paths:
-
   /auth/register:
     post:
       tags:
         - Authentication
       summary: Register a new patient
+      description: Always creates a new patient record; staff merge duplicates later.
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               allOf:
-                - $ref: '#/components/schemas/Patient'
+                - $ref: "#/components/schemas/NewPatient"
                 - type: object
                   required:
                     - email
@@ -87,118 +42,37 @@ paths:
                       type: string
                       minLength: 8
       responses:
-        '201':
-          description: Patient registered successfully
-        '400':
+        "201":
+          description: Account and patient record created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - hidabId
+                properties:
+                  hidabId:
+                    type: string
+                    pattern: ^HC-\d{6,}$
+                    example: HC-000001
+        "400":
           description: Invalid input
-        '409':
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
           description: Email already registered
-
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /auth/login:
     post:
       tags:
         - Authentication
-      summary: Login and receive a JWT
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LoginRequest'
-      responses:
-        '200':
-          description: Login successful
-        '401':
-          description: Wrong email or password
-
-  /patients:
-    get:
-      tags:
-        - M1 - Patient Identity
-      summary: Search patients
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: name
-          in: query
-          schema:
-            type: string
-        - name: birthDate
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: source
-          in: query
-          schema:
-            type: string
-        - name: local_id
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Patient list
-        '401':
-          description: Login required
-        '403':
-          description: Staff access required
-
-    post:
-      tags:
-        - M1 - Patient Identity
-      summary: Create a patient record
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Patient'
-      responses:
-        '201':
-          description: Patient created
-        '400':
-          description: Invalid patient data
-        '403':
-          description: Staff access required
-
-  /patients/{id}:
-    get:
-      tags:
-        - M1 - Patient Identity
-      summary: Get patient details
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          example: HC-000001
-      responses:
-        '200':
-          description: Patient details
-        '403':
-          description: Access forbidden
-        '404':
-          description: Patient not found
-
-  /patients/{id}/identifiers:
-    post:
-      tags:
-        - M1 - Patient Identity
-      summary: Link an external patient identifier
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+      summary: Log in and receive a JWT (valid 8 hours)
+      security: []
       requestBody:
         required: true
         content:
@@ -206,34 +80,264 @@ paths:
             schema:
               type: object
               required:
-                - source
-                - local_id
+                - email
+                - password
               properties:
-                source:
+                email:
                   type: string
-                  example: BBA
-                local_id:
+                  format: email
+                  example: staff@hidabcare.test
+                password:
                   type: string
-                  example: "12345678"
+                  example: Demo1234!
       responses:
-        '201':
-          description: Identifier linked
-        '409':
-          description: Identifier already linked
-
-  /patients/{id}/merge:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - token
+                  - role
+                  - hidabId
+                properties:
+                  token:
+                    type: string
+                  role:
+                    type: string
+                    enum:
+                      - PATIENT
+                      - STAFF
+                  hidabId:
+                    type: string
+                    nullable: true
+                    description: null for staff
+        "401":
+          description: Wrong email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /patients:
+    get:
+      tags:
+        - M1 - Patient Identity
+      summary: Search patients
+      description: "Roles: STAFF. Returns at most 50 records; merged duplicates are hidden."
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Every word must appear in the first or last name
+        - name: birthDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Use together with local_id
+        - name: local_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Use together with source
+      responses:
+        "200":
+          description: Matching patients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Patient"
+        "400":
+          description: Bad birthDate, or source without local_id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       tags:
         - M1 - Patient Identity
-      summary: Merge duplicate patient records
-      security:
-        - bearerAuth: []
+      summary: Create a patient record
+      description: "Roles: STAFF."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPatient"
+      responses:
+        "201":
+          description: Patient created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Patient"
+        "400":
+          description: Invalid patient data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /patients/{id}:
+    get:
+      tags:
+        - M1 - Patient Identity
+      summary: Get one patient
+      description:
+        "Roles: STAFF, or the PATIENT who owns the record. A merged ID returns the surviving
+        record."
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+            pattern: ^HC-\d{6,}$
+            example: HC-000001
+      responses:
+        "200":
+          description: Patient
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Patient"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not your record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Patient not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /patients/{id}/identifiers:
+    post:
+      tags:
+        - M1 - Patient Identity
+      summary: Link an external identifier
+      description: "Roles: STAFF."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^HC-\d{6,}$
+            example: HC-000001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Identifier"
+      responses:
+        "201":
+          description: Identifier linked
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - hidabId
+                  - source
+                  - local_id
+                properties:
+                  hidabId:
+                    type: string
+                    pattern: ^HC-\d{6,}$
+                    example: HC-000001
+                  source:
+                    type: string
+                  local_id:
+                    type: string
+        "400":
+          description: source and local_id are required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Patient not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Identifier already linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /patients/{id}/merge:
+    post:
+      tags:
+        - M1 - Patient Identity
+      summary: Merge a duplicate into this patient
+      description: "Roles: STAFF."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^HC-\d{6,}$
+            example: HC-000001
       requestBody:
         required: true
         content:
@@ -247,56 +351,107 @@ paths:
                   type: string
                   example: HC-000002
       responses:
-        '200':
-          description: Patients merged successfully
-        '400':
-          description: Invalid merge request
-        '404':
+        "200":
+          description: Surviving record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Patient"
+        "400":
+          description: Already the same patient
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
           description: Patient not found
-
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /doctors:
     get:
       tags:
         - M2 - Appointments
-      summary: List doctors and clinics
-      security:
-        - bearerAuth: []
+      summary: List doctors with their clinic
+      description: "Roles: any logged-in user."
       responses:
-        '200':
-          description: Doctors list
-
+        "200":
+          description: Doctors
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Doctor"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /slots:
     get:
       tags:
         - M2 - Appointments
-      summary: List available appointment slots
-      security:
-        - bearerAuth: []
+      summary: List free future slots
+      description: "Roles: any logged-in user. At most 100, earliest first. Dates are Algerian time (UTC+1)."
       parameters:
         - name: clinicId
           in: query
+          required: false
           schema:
             type: integer
         - name: doctorId
           in: query
+          required: false
           schema:
             type: integer
         - name: date
           in: query
+          required: false
           schema:
             type: string
             format: date
       responses:
-        '200':
-          description: Available slots
-
+        "200":
+          description: Free slots
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Slot"
+        "400":
+          description: Bad date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /appointments:
     post:
       tags:
         - M2 - Appointments
       summary: Book an appointment
-      security:
-        - bearerAuth: []
+      description: "Roles: PATIENT (for themselves) or STAFF (for any patient)."
       requestBody:
         required: true
         content:
@@ -311,38 +466,73 @@ paths:
                   example: 1
                 patientId:
                   type: string
+                  pattern: ^HC-\d{6,}$
                   example: HC-000001
-                  description: Required for staff; ignored for patients.
+                  description: Required for staff; ignored for patients
       responses:
-        '201':
+        "201":
           description: Appointment booked
-        '400':
-          description: Invalid booking request
-        '401':
-          description: Login required
-        '409':
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+        "400":
+          description: slotId, or patientId for staff, is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Patient not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
           description: Slot not available
-
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /appointments/mine:
     get:
       tags:
         - M2 - Appointments
-      summary: View the logged-in patient's appointments
-      security:
-        - bearerAuth: []
+      summary: List the patient's own appointments
+      description: "Roles: PATIENT."
       responses:
-        '200':
-          description: Patient appointments
-        '403':
-          description: Patient access required
-
+        "200":
+          description: Appointments, including cancelled ones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AppointmentDetails"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Patient only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /appointments/{id}/cancel:
     patch:
       tags:
         - M2 - Appointments
       summary: Cancel an appointment
-      security:
-        - bearerAuth: []
+      description: "Roles: STAFF, or the PATIENT who owns it."
       parameters:
         - name: id
           in: path
@@ -350,22 +540,52 @@ paths:
           schema:
             type: integer
       responses:
-        '200':
-          description: Appointment cancelled
-        '403':
-          description: Access forbidden
-        '404':
+        "200":
+          description: Cancelled; the slot is free again
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                  - status
+                properties:
+                  id:
+                    type: integer
+                  status:
+                    type: string
+                    enum:
+                      - CANCELLED
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not your appointment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
           description: Appointment not found
-        '409':
-          description: Appointment already cancelled
-
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Already cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /agenda:
     get:
       tags:
         - M2 - Appointments
-      summary: View the staff daily agenda
-      security:
-        - bearerAuth: []
+      summary: Daily agenda of a clinic
+      description: "Roles: STAFF."
       parameters:
         - name: clinicId
           in: query
@@ -379,7 +599,488 @@ paths:
             type: string
             format: date
       responses:
-        '200':
-          description: Daily appointment agenda
-        '403':
-          description: Staff access required
+        "200":
+          description: Booked appointments, earliest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgendaEntry"
+        "400":
+          description: clinicId and date required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /lab/import:
+    post:
+      tags:
+        - M3 - Lab Results
+      summary: Import new reports from BioLab Hodna
+      description:
+        "Roles: STAFF. Calls GET /lab/reports?since= on the lab, converts each new report and
+        matches the patient, doctor and clinic. Reports already imported are skipped. Uncertain ones go
+        to the staff queue."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                since:
+                  type: string
+                  format: date
+                  default: "2026-01-01"
+      responses:
+        "200":
+          description: Number of new reports matched and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - matched
+                  - queued
+                properties:
+                  matched:
+                    type: integer
+                  queued:
+                    type: integer
+                example:
+                  matched: 1
+                  queued: 2
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Lab unavailable, or it rejected the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /lab/results:
+    get:
+      tags:
+        - M3 - Lab Results
+      summary: Matched lab results of a patient
+      description:
+        "Roles: PATIENT or STAFF. Units are already converted (glucose g/L, creatinine mg/L).
+        Newest first. Includes results filed under merged IDs."
+      parameters:
+        - name: patientId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^HC-\d{6,}$
+            example: HC-000001
+          description: Required for staff; ignored for patients, who only see their own
+      responses:
+        "200":
+          description: Results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LabResult"
+        "400":
+          description: patientId required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Patient not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /lab/queue:
+    get:
+      tags:
+        - M3 - Lab Results
+      summary: Reports waiting for a staff decision
+      description: "Roles: STAFF."
+      responses:
+        "200":
+          description: Queued reports, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QueuedReport"
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /lab/queue/{id}/assign:
+    post:
+      tags:
+        - M3 - Lab Results
+      summary: Assign a queued report to a patient
+      description:
+        "Roles: STAFF. Also saves the lab's patient ID in M1 if it is not linked yet. The
+        doctor and clinic IDs are not stored for manual assignments."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: BLH-RPT-77122
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - hidabId
+              properties:
+                hidabId:
+                  type: string
+                  pattern: ^HC-\d{6,}$
+                  example: HC-000001
+      responses:
+        "200":
+          description: Report assigned
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                properties:
+                  ok:
+                    type: boolean
+        "401":
+          description: Login required (missing, invalid or expired token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Staff only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description:
+            Unknown patient, report not queued or not convertible, or lab ID linked to another
+            patient
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: Forbidden
+    NewPatient:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - birthDate
+      properties:
+        firstName:
+          type: string
+          example: Amina
+        lastName:
+          type: string
+          example: BENALI
+          description: Stored in upper case
+        birthDate:
+          type: string
+          format: date
+          example: "1985-03-12"
+        phone:
+          type: string
+          nullable: true
+          example: "0550000000"
+    Identifier:
+      type: object
+      required:
+        - source
+        - local_id
+      properties:
+        source:
+          type: string
+          example: BIOLAB
+        local_id:
+          type: string
+          example: BLH-2291
+    Patient:
+      type: object
+      required:
+        - hidabId
+        - firstName
+        - lastName
+        - birthDate
+        - phone
+        - identifiers
+        - aliases
+      properties:
+        hidabId:
+          type: string
+          pattern: ^HC-\d{6,}$
+          example: HC-000001
+        firstName:
+          type: string
+          example: Amina
+        lastName:
+          type: string
+          example: BENALI
+          description: Stored in upper case
+        birthDate:
+          type: string
+          format: date
+          example: "1985-03-12"
+        phone:
+          type: string
+          nullable: true
+          example: "0550000000"
+        identifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Identifier"
+        aliases:
+          type: array
+          items:
+            type: string
+            pattern: ^HC-\d{6,}$
+            example: HC-000001
+          description: Old HidabCare IDs merged into this record
+    Clinic:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          example: El Eulma
+    Doctor:
+      type: object
+      required:
+        - id
+        - name
+        - clinicId
+        - clinic
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          example: Dr K. Saadi
+        clinicId:
+          type: integer
+        clinic:
+          $ref: "#/components/schemas/Clinic"
+    Slot:
+      type: object
+      required:
+        - id
+        - doctorId
+        - startsAt
+        - isBooked
+      properties:
+        id:
+          type: integer
+        doctorId:
+          type: integer
+        startsAt:
+          type: string
+          format: date-time
+        isBooked:
+          type: boolean
+    SlotWithDoctor:
+      allOf:
+        - $ref: "#/components/schemas/Slot"
+        - type: object
+          required:
+            - doctor
+          properties:
+            doctor:
+              $ref: "#/components/schemas/Doctor"
+    Appointment:
+      type: object
+      required:
+        - id
+        - slotId
+        - patientId
+        - status
+        - createdAt
+      properties:
+        id:
+          type: integer
+        slotId:
+          type: integer
+        patientId:
+          type: string
+          pattern: ^HC-\d{6,}$
+          example: HC-000001
+        status:
+          type: string
+          enum:
+            - BOOKED
+            - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+    AppointmentDetails:
+      allOf:
+        - $ref: "#/components/schemas/Appointment"
+        - type: object
+          required:
+            - slot
+          properties:
+            slot:
+              $ref: "#/components/schemas/SlotWithDoctor"
+    AgendaEntry:
+      allOf:
+        - $ref: "#/components/schemas/AppointmentDetails"
+        - type: object
+          required:
+            - patient
+          properties:
+            patient:
+              allOf:
+                - $ref: "#/components/schemas/Patient"
+              type: object
+              nullable: true
+    LabValue:
+      type: object
+      required:
+        - code
+        - unit
+        - value
+      properties:
+        code:
+          type: string
+          example: 2345-7
+          description: LOINC-style code sent by the lab
+        name:
+          type: string
+          example: Glucose
+        unit:
+          type: string
+          enum:
+            - g/L
+            - mg/L
+            - g/dL
+        value:
+          type: number
+          example: 1.05
+    LabData:
+      type: object
+      required:
+        - status
+        - results
+      properties:
+        status:
+          type: string
+          enum:
+            - final
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabValue"
+        requester:
+          type: string
+          example: Dr K. Saadi - Clinique El Eulma
+    LabResult:
+      type: object
+      required:
+        - id
+        - issued
+        - data
+      properties:
+        id:
+          type: string
+          example: BLH-RPT-77120
+        issued:
+          type: string
+          format: date-time
+          nullable: true
+        data:
+          $ref: "#/components/schemas/LabData"
+    QueuedReport:
+      type: object
+      required:
+        - id
+        - issued
+        - reason
+        - raw
+        - assignable
+      properties:
+        id:
+          type: string
+          example: BLH-RPT-77121
+        issued:
+          type: string
+          format: date-time
+          nullable: true
+        reason:
+          type: string
+          example: 0 patients match
+        raw:
+          type: object
+          additionalProperties: true
+          description: Report exactly as the lab sent it
+        assignable:
+          type: boolean
+          description: False when the report could not be converted
