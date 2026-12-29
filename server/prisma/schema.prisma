@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["auth", "identity", "appointments"]
+}
+
+enum Role {
+  PATIENT
+  STAFF
+  @@schema("auth")
+}
+
+model User {
+  id           Int     @id @default(autoincrement())
+  email        String  @unique
+  passwordHash String
+  role         Role    @default(PATIENT)
+  patientId    String? // HidabCare ID: a value, not a foreign key
+  @@schema("auth")
+}
+
+model Patient {
+  seq          Int                 @id @default(autoincrement())
+  firstName    String
+  lastName     String
+  birthDate    DateTime            @db.Date
+  phone        String?
+  mergedIntoId Int?
+  mergedInto   Patient?            @relation("Merge", fields: [mergedIntoId], references: [seq])
+  duplicates   Patient[]           @relation("Merge")
+  identifiers  PatientIdentifier[]
+  @@index([lastName, birthDate])
+  @@schema("identity")
+}
+
+// IDs that other systems use for the same person (old clinic files, 4th clinic)
+model PatientIdentifier {
+  id         Int     @id @default(autoincrement())
+  source     String
+  localId    String  @map("local_id")
+  patientSeq Int
+  patient    Patient @relation(fields: [patientSeq], references: [seq])
+  @@unique([source, localId])
+  @@schema("identity")
+}
+
+model Doctor {
+  id       Int    @id @default(autoincrement())
+  name     String
+  clinicId Int
+  clinic   Clinic @relation(fields: [clinicId], references: [id])
+  slots    Slot[]
+  @@schema("appointments")
+}
+
+model Clinic {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  doctors Doctor[]
+  @@schema("appointments")
+}
+
+model Slot {
+  id           Int           @id @default(autoincrement())
+  doctorId     Int
+  doctor       Doctor        @relation(fields: [doctorId], references: [id])
+  startsAt     DateTime      @db.Timestamptz
+  isBooked     Boolean       @default(false)
+  appointments Appointment[]
+  @@unique([doctorId, startsAt])
+  @@schema("appointments")
+}
+
+enum Status {
+  BOOKED
+  CANCELLED
+  @@schema("appointments")
+}
+
+model Appointment {
+  id        Int      @id @default(autoincrement())
+  slotId    Int
+  slot      Slot     @relation(fields: [slotId], references: [id])
+  patientId String // HidabCare ID from M1, checked through M1's API
+  status    Status   @default(BOOKED)
+  createdAt DateTime @default(now())
+  @@schema("appointments")
+}

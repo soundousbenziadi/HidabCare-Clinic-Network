@@ -1,0 +1,5 @@
+$kind: http-request
+name: /merge
+url: ""
+method: GET
+order: 6000

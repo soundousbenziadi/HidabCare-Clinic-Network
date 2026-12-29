@@ -1,8 +1,12 @@
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import LabDemo from "./features/lab/LabPages";
 function App() {
   return (
-    <>
-      <h1 className="text-3xl font-bold underline">AUSI Project</h1>
-    </>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/lab" element={<LabDemo />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 

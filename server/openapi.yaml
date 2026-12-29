@@ -1,0 +1,385 @@
+
+openapi: 3.0.3
+
+info:
+  title: HidabCare API
+  description: REST API for patient identity and appointment management.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+tags:
+  - name: Authentication
+  - name: M1 - Patient Identity
+  - name: M2 - Appointments
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: staff@hidabcare.test
+        password:
+          type: string
+          example: Demo1234!
+
+    Patient:
+      type: object
+      properties:
+        firstName:
+          type: string
+          example: Amina
+        lastName:
+          type: string
+          example: BENALI
+        birthDate:
+          type: string
+          format: date
+          example: "1985-03-12"
+        phone:
+          type: string
+          example: "0550000000"
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Forbidden
+
+paths:
+
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new patient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Patient'
+                - type: object
+                  required:
+                    - email
+                    - password
+                  properties:
+                    email:
+                      type: string
+                      format: email
+                    password:
+                      type: string
+                      minLength: 8
+      responses:
+        '201':
+          description: Patient registered successfully
+        '400':
+          description: Invalid input
+        '409':
+          description: Email already registered
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+        '401':
+          description: Wrong email or password
+
+  /patients:
+    get:
+      tags:
+        - M1 - Patient Identity
+      summary: Search patients
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: birthDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: local_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Patient list
+        '401':
+          description: Login required
+        '403':
+          description: Staff access required
+
+    post:
+      tags:
+        - M1 - Patient Identity
+      summary: Create a patient record
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Patient'
+      responses:
+        '201':
+          description: Patient created
+        '400':
+          description: Invalid patient data
+        '403':
+          description: Staff access required
+
+  /patients/{id}:
+    get:
+      tags:
+        - M1 - Patient Identity
+      summary: Get patient details
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: HC-000001
+      responses:
+        '200':
+          description: Patient details
+        '403':
+          description: Access forbidden
+        '404':
+          description: Patient not found
+
+  /patients/{id}/identifiers:
+    post:
+      tags:
+        - M1 - Patient Identity
+      summary: Link an external patient identifier
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - source
+                - local_id
+              properties:
+                source:
+                  type: string
+                  example: BBA
+                local_id:
+                  type: string
+                  example: "12345678"
+      responses:
+        '201':
+          description: Identifier linked
+        '409':
+          description: Identifier already linked
+
+  /patients/{id}/merge:
+    post:
+      tags:
+        - M1 - Patient Identity
+      summary: Merge duplicate patient records
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - duplicateId
+              properties:
+                duplicateId:
+                  type: string
+                  example: HC-000002
+      responses:
+        '200':
+          description: Patients merged successfully
+        '400':
+          description: Invalid merge request
+        '404':
+          description: Patient not found
+
+  /doctors:
+    get:
+      tags:
+        - M2 - Appointments
+      summary: List doctors and clinics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Doctors list
+
+  /slots:
+    get:
+      tags:
+        - M2 - Appointments
+      summary: List available appointment slots
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: clinicId
+          in: query
+          schema:
+            type: integer
+        - name: doctorId
+          in: query
+          schema:
+            type: integer
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Available slots
+
+  /appointments:
+    post:
+      tags:
+        - M2 - Appointments
+      summary: Book an appointment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - slotId
+              properties:
+                slotId:
+                  type: integer
+                  example: 1
+                patientId:
+                  type: string
+                  example: HC-000001
+                  description: Required for staff; ignored for patients.
+      responses:
+        '201':
+          description: Appointment booked
+        '400':
+          description: Invalid booking request
+        '401':
+          description: Login required
+        '409':
+          description: Slot not available
+
+  /appointments/mine:
+    get:
+      tags:
+        - M2 - Appointments
+      summary: View the logged-in patient's appointments
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Patient appointments
+        '403':
+          description: Patient access required
+
+  /appointments/{id}/cancel:
+    patch:
+      tags:
+        - M2 - Appointments
+      summary: Cancel an appointment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Appointment cancelled
+        '403':
+          description: Access forbidden
+        '404':
+          description: Appointment not found
+        '409':
+          description: Appointment already cancelled
+
+  /agenda:
+    get:
+      tags:
+        - M2 - Appointments
+      summary: View the staff daily agenda
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: clinicId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Daily appointment agenda
+        '403':
+          description: Staff access required
