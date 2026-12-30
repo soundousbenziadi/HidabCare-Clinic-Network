@@ -163,8 +163,10 @@ export default function Register() {
 
               <input
                 name="birthDate"
-                type="date"
+                type="text"
                 required
+                placeholder="YYYY-MM-DD"
+                pattern="\d{4}-\d{2}-\d{2}"
                 className={field}
                 value={form.birthDate}
                 onChange={handleChange}

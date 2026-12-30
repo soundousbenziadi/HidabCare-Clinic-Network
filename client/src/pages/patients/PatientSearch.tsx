@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent, type SubmitEvent } from "react";
 import { api, errorText } from "../../api/client";
 import { Empty, field, primary } from "../../components/ui";
+import { Link } from "react-router-dom";
+import { UserPlus, GitMerge, Search } from "lucide-react";
 
 type Patient = {
   hidabId: string;
@@ -67,7 +69,35 @@ export default function PatientSearch() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4">
-      <h2 className="text-xl font-bold text-primary">Search patients</h2>
+      {/* Page heading and actions */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="text-xl font-bold text-primary">Patient management</h2>
+          <p className="mt-1 text-sm text-muted">
+            Search, register and manage patient identities.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/staff/patients/new"
+            className={`${primary} flex items-center gap-2`}
+          >
+            <UserPlus size={16} />
+            New patient
+          </Link>
+
+          <Link
+            to="/staff/patients/merge"
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-primary transition hover:bg-secondary"
+          >
+            <GitMerge size={16} />
+            Merge records
+          </Link>
+        </div>
+      </div>
+
+      {/* Existing search form */}
 
       <form
         onSubmit={handleSubmit}

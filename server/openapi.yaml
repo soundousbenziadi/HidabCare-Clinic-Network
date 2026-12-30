@@ -20,53 +20,95 @@ paths:
     post:
       tags:
         - Authentication
-      summary: Register a new patient
-      description: Always creates a new patient record; staff merge duplicates later.
+      summary: Register an existing patient
+      description: >
+        Creates a patient portal account and links it to an existing
+        HidabCare patient record. Does not create a new patient record.
+        The patient must provide their HidabCare ID, date of birth,
+        and phone number already registered by clinic staff.
+        Only one portal account is allowed per patient.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/NewPatient"
-                - type: object
-                  required:
-                    - email
-                    - password
-                  properties:
-                    email:
-                      type: string
-                      format: email
-                    password:
-                      type: string
-                      minLength: 8
+              type: object
+              required:
+                - hidabId
+                - birthDate
+                - phone
+                - email
+                - password
+              properties:
+                hidabId:
+                  type: string
+                  pattern: '^HC-\d{6,}$'
+                  example: HC-000003
+                birthDate:
+                  type: string
+                  format: date
+                  example: "1992-07-30"
+                phone:
+                  type: string
+                  example: "0550000003"
+                email:
+                  type: string
+                  format: email
+                  example: yacine@gmail.com
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: Demo1234!
       responses:
         "201":
-          description: Account and patient record created
+          description: Account created and linked to existing patient
           content:
             application/json:
               schema:
                 type: object
                 required:
+                  - message
                   - hidabId
                 properties:
+                  message:
+                    type: string
+                    example: Account created successfully. You can now log in.
                   hidabId:
                     type: string
-                    pattern: ^HC-\d{6,}$
-                    example: HC-000001
+                    example: HC-000003
         "400":
-          description: Invalid input
+          description: Invalid input or missing fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Patient information could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Patient record not found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Email already registered
+          description: Email already registered or patient already has an account
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          description: Account creation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /auth/login:
     post:
       tags:
