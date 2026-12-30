@@ -16,7 +16,9 @@ async function main() {
   ];
   for (const [name, doctor] of clinics) {
     const clinic = await prisma.clinic.create({ data: { name } });
-    const d = await prisma.doctor.create({ data: { name: doctor, clinicId: clinic.id } });
+    const d = await prisma.doctor.create({
+      data: { name: doctor, clinicId: clinic.id },
+    });
     // Slots for the next 14 days, 09:00 to 11:30 Algerian time, no Friday
     const slots = [];
     for (let i = 1; i <= 14; i++) {
@@ -24,25 +26,43 @@ async function main() {
       if (day.getUTCDay() === 5) continue;
       const date = day.toISOString().slice(0, 10);
       for (const t of ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"])
-        slots.push({ doctorId: d.id, startsAt: new Date(`${date}T${t}:00+01:00`) });
+        slots.push({
+          doctorId: d.id,
+          startsAt: new Date(`${date}T${t}:00+01:00`),
+        });
     }
     await prisma.slot.createMany({ data: slots });
   }
 
   // Amina matches the mock lab sample. The second record is a deliberate duplicate to merge.
-  const people = [
-    ["Amina", "BENALI", "1985-03-12"],
-    ["Amina", "BEN ALI", "1985-03-12"],
-    ["Yacine", "BOUZID", "1992-07-30"],
-  ];
-  for (const [firstName, lastName, birthDate] of people)
-    await prisma.patient.create({ data: { firstName, lastName, birthDate: new Date(birthDate) } });
 
-  const passwordHash = await bcrypt.hash("Demo1234!", 10);
+  const people = [
+    ["Amina", "BENALI", "1985-03-12", "0550000001"],
+    ["Amina", "BEN ALI", "1985-03-12", "0550000002"],
+    ["Yacine", "BOUZID", "1992-07-30", "0550000003"],
+  ];
+
+  for (const [firstName, lastName, birthDate, phone] of people) {
+    await prisma.patient.create({
+      data: {
+        firstName,
+        lastName,
+        birthDate: new Date(birthDate),
+        phone,
+      },
+    });
+  }
+
+  const passwordHash = await bcrypt.hash("1234", 10);
   await prisma.user.createMany({
     data: [
-      { email: "staff@hidabcare.test", passwordHash, role: "STAFF" },
-      { email: "amina@hidabcare.test", passwordHash, role: "PATIENT", patientId: "HC-000001" },
+      { email: "staff@hidabcare.com", passwordHash, role: "STAFF" },
+      {
+        email: "amina@hidabcare.com",
+        passwordHash,
+        role: "PATIENT",
+        patientId: "HC-000001",
+      },
     ],
   });
   console.log("Seed done");

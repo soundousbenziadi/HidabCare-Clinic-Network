@@ -13,14 +13,16 @@ enum Role {
   @@schema("auth")
 }
 
+
 model User {
   id           Int     @id @default(autoincrement())
   email        String  @unique
   passwordHash String
   role         Role    @default(PATIENT)
-  patientId    String? // HidabCare ID: a value, not a foreign key
+  patientId    String? @unique // One portal account per patient
   @@schema("auth")
 }
+
 
 model Patient {
   seq          Int                 @id @default(autoincrement())

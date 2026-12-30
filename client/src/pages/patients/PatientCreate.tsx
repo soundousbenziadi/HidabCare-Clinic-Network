@@ -98,10 +98,12 @@ export default function PatientCreate() {
           />
         </label>
         <label className="space-y-1 text-sm font-medium">
-          <span>Phone (optional)</span>
+          <span>Phone number</span>
           <input
             name="phone"
             type="tel"
+            required
+            placeholder="0550000000"
             className={field}
             value={form.phone}
             onChange={handleChange}
