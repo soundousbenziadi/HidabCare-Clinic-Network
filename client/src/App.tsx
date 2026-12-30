@@ -7,9 +7,9 @@ import LabQueue from "./pages/lab/LabQueue";
 import LabResults from "./pages/lab/LabResults";
 
 // Member 1 (patients): uncomment when your page is ready
-// import PatientSearch from "./pages/patients/PatientSearch";
-// import PatientCreate from "./pages/patients/PatientCreate";
-// import PatientMerge from "./pages/patients/PatientMerge";
+import PatientSearch from "./pages/patients/PatientSearch";
+import PatientCreate from "./pages/patients/PatientCreate";
+import PatientMerge from "./pages/patients/PatientMerge";
 
 // Member 2 (appointments)
 // import BookAppointment from "./pages/appointments/BookAppointment";
@@ -37,9 +37,9 @@ export default function App() {
               <Route path="/staff/queue" element={<LabQueue />} />
               <Route path="/staff/results" element={<LabResults isStaff />} />
               {/* Member 1 */}
-              {/* <Route path="/staff/patients" element={<PatientSearch />} /> */}
-              {/* <Route path="/staff/patients/new" element={<PatientCreate />} /> */}
-              {/* <Route path="/staff/patients/merge" element={<PatientMerge />} /> */}
+              <Route path="/staff/patients" element={<PatientSearch />} />
+              <Route path="/staff/patients/new" element={<PatientCreate />} />
+              <Route path="/staff/patients/merge" element={<PatientMerge />} />
               {/* Member 2 */}
               {/* <Route path="/staff/agenda" element={<DailyAgenda />} /> */}
             </Route>

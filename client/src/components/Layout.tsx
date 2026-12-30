@@ -7,7 +7,7 @@ const links = {
   STAFF: [
     { to: "/staff/queue", label: "To check" },
     { to: "/staff/results", label: "Patient results" },
-    // Member 1: { to: "/staff/patients", label: "Patients" },
+    { to: "/staff/patients", label: "Patients" },
     // Member 2: { to: "/staff/agenda", label: "Daily agenda" },
   ],
   PATIENT: [

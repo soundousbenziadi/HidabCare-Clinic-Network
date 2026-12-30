@@ -93,5 +93,37 @@
         "unit": "g/dL"
       }
     ]
+  },
+  {
+    "resourceType": "DiagnosticReport",
+    "id": "BLH-RPT-77123",
+    "status": "validé",
+    "subject": {
+      "labPatientId": "BLH-2293",
+      "name": "BOUZID Yacine",
+      "birthDate": "30/07/1992"
+    },
+    "requester": "Dr A. Meziane - Clinique Sétif Centre",
+    "issued": "2026-12-15T09:30:00+01:00",
+    "result": [
+      {
+        "code": "2345-7",
+        "display": "Glucose",
+        "value": 5.4,
+        "unit": "mmol/L"
+      },
+      {
+        "code": "2160-0",
+        "display": "Creatinine",
+        "value": 92,
+        "unit": "umol/L"
+      },
+      {
+        "code": "718-7",
+        "display": "Hemoglobin",
+        "value": 14.2,
+        "unit": "g/dL"
+      }
+    ]
   }
 ]
