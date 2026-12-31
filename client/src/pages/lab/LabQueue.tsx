@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   AlertCircle,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { api, errorText } from "../../api/client";
 import { Empty, field, primary, button } from "../../components/ui";
@@ -22,14 +23,23 @@ type Queued = {
   issued: string;
   reason: string;
   assignable: boolean;
+  data: {
+    results: { code: string; value: number; unit: string }[];
+  } | null;
   raw: {
+    status?: string;
     requester?: string;
     subject?: {
       name?: string;
       birthDate?: string;
       labPatientId?: string;
     };
-    result?: unknown[];
+    result?: {
+      code?: string;
+      display?: string;
+      value?: number | string;
+      unit?: string;
+    }[];
   };
 };
 
@@ -38,13 +48,21 @@ type Patient = {
   firstName: string;
   lastName: string;
   birthDate: string;
-  phone?: string;
+  phone?: string | null;
+  identifiers: { source: string; local_id: string }[];
+  aliases: string[];
 };
 
 type Verification = {
   patient?: Patient;
   error?: string;
   checking?: boolean;
+};
+
+type Matches = {
+  list?: Patient[];
+  error?: string;
+  loading?: boolean;
 };
 
 type Filter = "all" | "assignable" | "blocked";
@@ -63,12 +81,52 @@ const formatDate = (date?: string) => {
   });
 };
 
+// The lab writes dates as DD/MM/YYYY; our records use YYYY-MM-DD
+const labDateToIso = (text?: string) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text ?? "");
+  if (!m) return null;
+  const iso = `${m[3]}-${m[2]}-${m[1]}`;
+  const date = new Date(iso);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ?
+      iso
+    : null;
+};
+
+// Same name comparison as the server: ignore accents and capitals
+const plain = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+function compare(q: Queued, patient: Patient) {
+  const labName = q.raw.subject?.name;
+  const labDate = labDateToIso(q.raw.subject?.birthDate);
+
+  return [
+    {
+      label: "Name",
+      lab: labName ?? "Not provided",
+      record: `${patient.lastName} ${patient.firstName}`,
+      same:
+        !!labName &&
+        plain(labName) === plain(`${patient.lastName} ${patient.firstName}`),
+    },
+    {
+      label: "Birth date",
+      lab: labDate ? formatDate(labDate) : "Missing or invalid",
+      record: formatDate(patient.birthDate),
+      same: labDate === patient.birthDate,
+    },
+  ];
+}
+
 export default function LabQueue() {
   const [items, setItems] = useState<Queued[]>([]);
   const [ids, setIds] = useState<Record<string, string>>({});
   const [verification, setVerification] = useState<
     Record<string, Verification>
   >({});
+
+  const [matches, setMatches] = useState<Record<string, Matches>>({});
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -175,6 +233,7 @@ export default function LabQueue() {
         ...prev,
         [reportId]: { patient: data },
       }));
+      setConfirmed((prev) => ({ ...prev, [reportId]: false }));
     } catch (e) {
       setVerification((prev) => ({
         ...prev,
@@ -182,6 +241,43 @@ export default function LabQueue() {
           error: errorText(e),
         },
       }));
+    }
+  };
+
+  // Changing the selected patient always resets the staff confirmation
+  const selectPatient = (reportId: string, patient: Patient) => {
+    setIds((prev) => ({ ...prev, [reportId]: patient.hidabId }));
+    setVerification((prev) => ({ ...prev, [reportId]: { patient } }));
+    setConfirmed((prev) => ({ ...prev, [reportId]: false }));
+  };
+
+  // Suggest candidates through M1's API. Staff still choose and confirm.
+  const findMatches = async (q: Queued) => {
+    const { name, labPatientId } = q.raw.subject ?? {};
+    const birthDate = labDateToIso(q.raw.subject?.birthDate);
+
+    const queries: Record<string, string>[] = [];
+    if (labPatientId)
+      queries.push({ source: "BIOLAB", local_id: labPatientId });
+    if (name) queries.push({ name });
+    if (birthDate) queries.push({ birthDate });
+
+    setMatches((prev) => ({ ...prev, [q.id]: { loading: true } }));
+
+    try {
+      const responses = await Promise.all(
+        queries.map((params) => api.get<Patient[]>("/patients", { params })),
+      );
+      // The same patient can come back from several searches
+      const unique = new Map(
+        responses.flatMap((r) => r.data).map((p) => [p.hidabId, p]),
+      );
+      setMatches((prev) => ({
+        ...prev,
+        [q.id]: { list: [...unique.values()] },
+      }));
+    } catch (e) {
+      setMatches((prev) => ({ ...prev, [q.id]: { error: errorText(e) } }));
     }
   };
 
@@ -215,6 +311,8 @@ export default function LabQueue() {
         delete next[reportId];
         return next;
       });
+
+      setConfirmed((prev) => ({ ...prev, [reportId]: false }));
 
       try {
         await load();
@@ -423,6 +521,9 @@ export default function LabQueue() {
             const verified = verification[q.id]?.patient;
             const checking = verification[q.id]?.checking;
             const verificationError = verification[q.id]?.error;
+            const checks = verified ? compare(q, verified) : [];
+            const differs = checks.some((c) => !c.same);
+            const found = matches[q.id];
 
             return (
               <article
@@ -495,7 +596,24 @@ export default function LabQueue() {
                       </div>
                     </div>
 
-                    <div className="flex items-start gap-2 sm:col-span-2">
+                    <div className="flex items-start gap-2">
+                      <CalendarDays
+                        size={16}
+                        className="mt-0.5 shrink-0 text-muted"
+                      />
+                      <div>
+                        <p className="text-[11px] font-medium text-muted">
+                          Birth date on lab report
+                        </p>
+                        <p className="text-sm font-medium text-foreground">
+                          {labDateToIso(q.raw.subject?.birthDate) ?
+                            formatDate(labDateToIso(q.raw.subject?.birthDate)!)
+                          : (q.raw.subject?.birthDate ?? "Not provided")}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2">
                       <UserRound
                         size={16}
                         className="mt-0.5 shrink-0 text-muted"
@@ -525,6 +643,56 @@ export default function LabQueue() {
                     </div>
                   </div>
 
+                  {/* Results exactly as the lab sent them */}
+                  {!!q.raw.result?.length && (
+                    <details className="mt-3 rounded-lg border border-border">
+                      <summary className="cursor-pointer p-3 text-sm font-semibold text-primary">
+                        View test results ({q.raw.result.length})
+                      </summary>
+                      <div className="overflow-x-auto border-t border-border px-3 pb-3">
+                        <p className="py-2 text-xs text-muted">
+                          Lab values and HidabCare conversion. Lab status:{" "}
+                          {q.raw.status ?? "not provided"}
+                        </p>
+                        <table className="w-full text-left text-sm">
+                          <thead className="text-xs text-muted">
+                            <tr>
+                              <th className="py-1 pr-3 font-medium">Test</th>
+                              <th className="py-1 pr-3 font-medium">Value</th>
+                              <th className="py-1 font-medium">Unit</th>
+                              <th className="py-1 pl-3 font-medium">
+                                Converted
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {q.raw.result.map((r, i) => (
+                              <tr key={i} className="border-t border-border">
+                                <td className="py-2 pr-3">
+                                  {r.display ?? r.code ?? "Unnamed test"}
+                                </td>
+                                <td className="py-2 pr-3 font-semibold tabular-nums">
+                                  {r.value ?? "Missing"}
+                                </td>
+                                <td className="py-2 pl-3 font-semibold tabular-nums">
+                                  {(() => {
+                                    const c = q.data?.results.find(
+                                      (x) => x.code === r.code,
+                                    );
+                                    return c ?
+                                        `${c.value} ${c.unit}`
+                                      : "Not available";
+                                  })()}
+                                </td>
+                                <td className="py-2">{r.unit ?? "Missing"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  )}
+
                   {/* Assignment disabled */}
                   {!q.assignable && (
                     <p className="mt-3 text-xs leading-relaxed text-muted">
@@ -548,13 +716,69 @@ export default function LabQueue() {
                         </p>
                       </div>
 
+                      <button
+                        className={`${button} mb-3 border border-border text-primary hover:bg-secondary`}
+                        disabled={found?.loading || assigning === q.id}
+                        onClick={() => findMatches(q)}
+                      >
+                        <UserRound size={15} />
+                        {found?.loading ?
+                          "Searching..."
+                        : "Find possible matches"}
+                      </button>
+
+                      {found?.error && (
+                        <p role="alert" className="mb-3 text-sm text-error">
+                          {found.error}
+                        </p>
+                      )}
+
+                      {found?.list?.length === 0 && (
+                        <p className="mb-3 text-sm text-muted">
+                          No matching patient found.{" "}
+                          <Link
+                            to="/staff/patients/new"
+                            className="font-semibold text-primary underline"
+                          >
+                            Create a new patient
+                          </Link>
+                        </p>
+                      )}
+
+                      {!!found?.list?.length && (
+                        <ul className="mb-3 divide-y divide-border rounded-lg border border-border">
+                          {found.list.map((p) => (
+                            <li
+                              key={p.hidabId}
+                              className="flex items-center justify-between gap-3 p-3"
+                            >
+                              <div>
+                                <p className="text-sm font-semibold">
+                                  {p.lastName} {p.firstName}
+                                </p>
+                                <p className="text-xs text-muted">
+                                  {p.hidabId}, born {formatDate(p.birthDate)}
+                                </p>
+                              </div>
+                              <button
+                                className={`${button} shrink-0 text-primary hover:bg-secondary`}
+                                disabled={checking || assigning === q.id}
+                                onClick={() => selectPatient(q.id, p)}
+                              >
+                                Select
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
                       <div className="flex flex-col gap-2 sm:flex-row">
                         <input
                           className={field}
                           aria-label={`HidabCare ID for ${q.id}`}
                           placeholder="Enter HidabCare ID, e.g. HC-000001"
                           value={ids[q.id] ?? ""}
-                          disabled={assigning === q.id}
+                          disabled={checking || assigning === q.id}
                           onChange={(e) => {
                             setIds((prev) => ({
                               ...prev,
@@ -598,48 +822,98 @@ export default function LabQueue() {
                           <div className="mb-3 flex items-center gap-2 text-success">
                             <CheckCircle2 size={18} />
                             <span className="text-sm font-bold">
-                              Patient successfully verified
+                              Patient record found
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div>
-                              <p className="text-[11px] text-muted">
-                                Patient name
-                              </p>
-                              <p className="text-sm font-bold text-foreground">
-                                {verified.firstName} {verified.lastName}
-                              </p>
-                            </div>
+                          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {[
+                              ["HidabCare ID", verified.hidabId],
+                              ["Phone", verified.phone || "Not recorded"],
+                              [
+                                "Other system IDs",
+                                verified.identifiers
+                                  .map((i) => `${i.source} ${i.local_id}`)
+                                  .join(", ") || "None",
+                              ],
+                              [
+                                "Merged IDs",
+                                verified.aliases.join(", ") || "None",
+                              ],
+                            ].map(([label, value]) => (
+                              <div key={label}>
+                                <dt className="text-[11px] text-muted">
+                                  {label}
+                                </dt>
+                                <dd className="break-words text-sm font-semibold text-foreground">
+                                  {value}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
 
-                            <div>
-                              <p className="text-[11px] text-muted">
-                                HidabCare ID
-                              </p>
-                              <p className="text-sm font-bold text-foreground">
-                                {verified.hidabId}
-                              </p>
-                            </div>
-
-                            <div>
-                              <p className="text-[11px] text-muted">
-                                Date of birth
-                              </p>
-                              <p className="text-sm font-medium text-foreground">
-                                {formatDate(verified.birthDate)}
-                              </p>
-                            </div>
+                          <div className="mt-4 space-y-2">
+                            {checks.map((c) => (
+                              <div
+                                key={c.label}
+                                className={`rounded-lg border p-3 text-sm ${
+                                  c.same ?
+                                    "border-success/25 bg-card"
+                                  : "border-warning/40 bg-warning/10"
+                                }`}
+                              >
+                                <p className="flex items-center gap-1.5 font-bold">
+                                  {c.same ?
+                                    <CheckCircle2
+                                      size={14}
+                                      className="text-success"
+                                    />
+                                  : <TriangleAlert
+                                      size={14}
+                                      className="text-warning"
+                                    />
+                                  }
+                                  {c.label}{" "}
+                                  {c.same ? "matches" : "does not match"}
+                                </p>
+                                <p className="mt-1 text-muted">
+                                  Lab report: {c.lab}
+                                </p>
+                                <p className="text-muted">
+                                  Patient record: {c.record}
+                                </p>
+                              </div>
+                            ))}
                           </div>
 
                           <div className="mt-4 border-t border-success/20 pt-3">
-                            <p className="mb-3 text-xs leading-relaxed text-muted">
-                              Confirm that the patient information matches the
-                              original laboratory report before proceeding.
-                            </p>
+                            {differs ?
+                              <label className="mb-3 flex items-start gap-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  className="mt-1"
+                                  checked={!!confirmed[q.id]}
+                                  onChange={(e) =>
+                                    setConfirmed((prev) => ({
+                                      ...prev,
+                                      [q.id]: e.target.checked,
+                                    }))
+                                  }
+                                />
+                                I checked the differences and confirm this is
+                                the same person.
+                              </label>
+                            : <p className="mb-3 text-xs leading-relaxed text-muted">
+                                Name and birth date match the laboratory report.
+                              </p>
+                            }
 
                             <button
                               className={`${primary} w-full justify-center sm:w-auto`}
-                              disabled={assigning === q.id}
+                              disabled={
+                                assigning === q.id ||
+                                (differs && !confirmed[q.id])
+                              }
                               onClick={() => assign(q.id)}
                             >
                               {assigning === q.id ?

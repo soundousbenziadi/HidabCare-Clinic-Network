@@ -40,6 +40,7 @@ async function main() {
     ["Amina", "BENALI", "1985-03-12", "0550000001"],
     ["Amina", "BEN ALI", "1985-03-12", "0550000002"],
     ["Yacine", "BOUZID", "1992-07-30", "0550000003"],
+    ["Sara", "Nour", "1990-01-01", "0550000004"],
   ];
 
   for (const [firstName, lastName, birthDate, phone] of people) {
@@ -58,7 +59,7 @@ async function main() {
     data: [
       { email: "staff@hidabcare.com", passwordHash, role: "STAFF" },
       {
-        email: "amina@hidabcare.com",
+        email: "amina@gmail.com",
         passwordHash,
         role: "PATIENT",
         patientId: "HC-000001",

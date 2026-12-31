@@ -1119,6 +1119,10 @@ components:
         reason:
           type: string
           example: 0 patients match
+        data:
+          type: object
+          nullable: true
+          description: Converted report, null if conversion failed
         raw:
           type: object
           additionalProperties: true
