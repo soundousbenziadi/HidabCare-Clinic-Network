@@ -8,11 +8,11 @@ const links = {
     { to: "/staff/queue", label: "To check" },
     { to: "/staff/results", label: "Patient results" },
     { to: "/staff/patients", label: "Patients" },
-    // Member 2: { to: "/staff/agenda", label: "Daily agenda" },
+    { to: "/staff/agenda", label: "Daily agenda" },
   ],
   PATIENT: [
     { to: "/results", label: "My results" },
-    // Member 2: { to: "/appointments", label: "My appointments" },
+    { to: "/appointments", label: "My appointments" },
   ],
 };
 
