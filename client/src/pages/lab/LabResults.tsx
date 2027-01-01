@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Building2,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
 import { api, errorText } from "../../api/client";
 import { Empty, field, primary } from "../../components/ui";
@@ -89,7 +90,9 @@ const formatDate = (date: string) => {
 };
 
 export default function LabResults({ isStaff = false }: { isStaff?: boolean }) {
-  const [query, setQuery] = useState("");
+  // Set by the "View results" button on the Patients page
+  const linkedId = useSearchParams()[0].get("patientId");
+  const [query, setQuery] = useState(linkedId ?? "");
   const [patient, setPatient] = useState<Patient | null>(null);
   const [candidates, setCandidates] = useState<Patient[] | null>(null);
   const [reports, setReports] = useState<Report[] | null>(null);
@@ -131,7 +134,8 @@ export default function LabResults({ isStaff = false }: { isStaff?: boolean }) {
 
   useEffect(() => {
     if (!isStaff) load();
-  }, [isStaff, load]);
+    else if (linkedId) load(linkedId);
+  }, [isStaff, linkedId, load]);
 
   const search = async (e: FormEvent) => {
     e.preventDefault();

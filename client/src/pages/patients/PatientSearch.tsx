@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type SubmitEvent } from "react";
 import { api, errorText } from "../../api/client";
 import { Empty, field, primary } from "../../components/ui";
 import { Link } from "react-router-dom";
-import { UserPlus, GitMerge, Search } from "lucide-react";
+import { UserPlus, GitMerge, FileText, Link2 } from "lucide-react";
 
 type Patient = {
   hidabId: string;
@@ -14,7 +14,76 @@ type Patient = {
   aliases: string[]; // old IDs merged into this patient
 };
 
-const emptyFilters = { name: "", birthDate: "" };
+const emptyFilters = { name: "", birthDate: "", source: "", localId: "" };
+
+// Records an ID another system (such as the 4th clinic) uses for this patient
+function LinkId({
+  hidabId,
+  onLinked,
+}: {
+  hidabId: string;
+  onLinked: (source: string, localId: string) => void;
+}) {
+  const [source, setSource] = useState("");
+  const [localId, setLocalId] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    setError("");
+    const from = source.trim().toUpperCase();
+    const id = localId.trim();
+    if (!from || !id) return setError("Enter both the system and the ID.");
+
+    setSaving(true);
+    try {
+      await api.post(`/patients/${hidabId}/identifiers`, {
+        source: from,
+        local_id: id,
+      });
+      onLinked(from, id);
+      setSource("");
+      setLocalId("");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-2 flex flex-col gap-2 sm:flex-row"
+    >
+      <input
+        required
+        aria-label="Source system"
+        placeholder="System, e.g. BBA"
+        className={field}
+        value={source}
+        onChange={(e) => setSource(e.target.value)}
+      />
+      <input
+        required
+        aria-label="ID in that system"
+        placeholder="ID in that system, e.g. 12345678"
+        className={field}
+        value={localId}
+        onChange={(e) => setLocalId(e.target.value)}
+      />
+      <button className={`${primary} shrink-0`} disabled={saving}>
+        {saving ? "Linking..." : "Link ID"}
+      </button>
+      {error && (
+        <p role="alert" className="self-center text-sm text-error">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
 
 export default function PatientSearch() {
   const [filters, setFilters] = useState(emptyFilters);
@@ -34,8 +103,15 @@ export default function PatientSearch() {
     const name = filters.name.trim();
     const birthDate = filters.birthDate.trim();
 
-    if (!name && !birthDate) {
-      setError("Enter a name or birth date.");
+    const source = filters.source.trim().toUpperCase();
+    const localId = filters.localId.trim();
+
+    if (!source !== !localId) {
+      setError("Enter both the other system and its ID.");
+      return;
+    }
+    if (!name && !birthDate && !source) {
+      setError("Enter a name, a birth date or another system's ID.");
       return;
     }
     // If filled in, it must be a real date written as YYYY-MM-DD
@@ -57,6 +133,8 @@ export default function PatientSearch() {
         params: {
           name: name || undefined,
           birthDate: birthDate || undefined,
+          source: source || undefined,
+          local_id: localId || undefined,
         },
       });
       setPatients(data);
@@ -123,6 +201,26 @@ export default function PatientSearch() {
             onChange={handleChange}
           />
         </label>
+        <label className="space-y-1 text-sm font-medium">
+          <span>Other system</span>
+          <input
+            name="source"
+            placeholder="BIOLAB"
+            className={field}
+            value={filters.source}
+            onChange={handleChange}
+          />
+        </label>
+        <label className="space-y-1 text-sm font-medium">
+          <span>ID in that system</span>
+          <input
+            name="localId"
+            placeholder="BLH-2291"
+            className={field}
+            value={filters.localId}
+            onChange={handleChange}
+          />
+        </label>
         <button
           className={`${primary} sm:col-span-2 sm:justify-self-start`}
           disabled={loading}
@@ -165,6 +263,38 @@ export default function PatientSearch() {
                   Merged IDs: {p.aliases.join(", ")}
                 </p>
               )}
+              <Link
+                to={`/staff/results?patientId=${p.hidabId}`}
+                className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:text-accent"
+              >
+                <FileText size={15} />
+                View results
+              </Link>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm font-semibold text-primary">
+                  <Link2 size={15} className="mr-1.5 inline" />
+                  Link another ID
+                </summary>
+                <LinkId
+                  hidabId={p.hidabId}
+                  onLinked={(source, local_id) =>
+                    setPatients(
+                      (list) =>
+                        list?.map((x) =>
+                          x.hidabId === p.hidabId ?
+                            {
+                              ...x,
+                              identifiers: [
+                                ...x.identifiers,
+                                { source, local_id },
+                              ],
+                            }
+                          : x,
+                        ) ?? null,
+                    )
+                  }
+                />
+              </details>
             </li>
           ))}
         </ul>
